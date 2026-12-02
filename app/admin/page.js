@@ -98,6 +98,7 @@ export default function AdminPage() {
   const [currentPrograms, setCurrentPrograms] = useState([]);
   const [savingPrograms, setSavingPrograms] = useState(false);
   const [wardAdmins, setWardAdmins] = useState([]);
+  const [selectedWardAdminNumber, setSelectedWardAdminNumber] = useState("1");
   const [wardPasswords, setWardPasswords] = useState({});
   const [savingWardPassword, setSavingWardPassword] = useState(0);
   const [wardPortfolios, setWardPortfolios] = useState([]);
@@ -454,6 +455,9 @@ export default function AdminPage() {
   const selectedWardPortfolio = wardPortfolios.find(
     (profile) => profile.wardNumber === Number(selectedPortfolioWard),
   ) || { ...emptyWardPortfolio, wardNumber: Number(selectedPortfolioWard) };
+  const selectedWardAdmin = wardAdmins.find(
+    (admin) => admin.wardNumber === Number(selectedWardAdminNumber),
+  );
   const selectedTab = adminRole === "ward_admin" ? "complaints" : activeTab;
   const complaintStatusCounts = complaints.reduce((counts, complaint) => {
     const status = complaint.status || "pending";
@@ -615,14 +619,61 @@ export default function AdminPage() {
         </section>}
         {adminRole === "super_admin" && selectedTab === "ward-admins" && <section className="admin-tab-content">
           <div className="admin-section-heading"><div><h2>{t("वडा प्रशासक पासफ्रेजहरू")}</h2><p>{t("प्रत्येक वडाका लागि छुट्टै पासफ्रेज सेट वा रिसेट गर्नुहोस्। वडा प्रशासकले यो पासफ्रेज परिवर्तन गर्न सक्दैनन्।")}</p></div></div>
-          <div className="ward-admin-grid">
-            {wardAdmins.map((admin) => (
-              <form className="ward-admin-card" key={admin.wardNumber} onSubmit={(event) => saveWardAdminPassword(event, admin.wardNumber)}>
-                <div className="ward-admin-card-heading"><strong>{t("वडा")} {admin.wardNumber}</strong><span className={admin.configured ? "ward-configured" : "ward-not-configured"}>{admin.configured ? t("सक्रिय") : t("पासफ्रेज सेट छैन")}</span></div>
-                <label className="field"><span>{admin.configured ? t("नयाँ पासफ्रेज") : t("पासफ्रेज सेट गर्नुहोस्")}</span><input type="password" value={wardPasswords[admin.wardNumber] || ""} onChange={(event) => setWardPasswords((values) => ({ ...values, [admin.wardNumber]: event.target.value }))} minLength={12} maxLength={256} required autoComplete="new-password" /></label>
-                <button type="submit" className="button button-primary" disabled={savingWardPassword === admin.wardNumber}>{savingWardPassword === admin.wardNumber ? t("सुरक्षित गर्दै...") : t("पासफ्रेज सुरक्षित गर्नुहोस्")}</button>
+          <div className="ward-admin-management">
+            <label className="field">
+              <span>{t("वडा नम्बर")}</span>
+              <select
+                value={selectedWardAdminNumber}
+                onChange={(event) => setSelectedWardAdminNumber(event.target.value)}
+                disabled={savingWardPassword !== 0}
+              >
+                {Array.from({ length: 20 }, (_, index) => (
+                  <option value={index + 1} key={index + 1}>{t("वडा")} {index + 1}</option>
+                ))}
+              </select>
+            </label>
+            {loading && !wardAdmins.length ? (
+              <div className="admin-empty" role="status">{t("वडा प्रशासक लोड हुँदैछन्...")}</div>
+            ) : selectedWardAdmin ? (
+              <form
+                className="ward-admin-form"
+                onSubmit={(event) => saveWardAdminPassword(event, selectedWardAdmin.wardNumber)}
+              >
+                <div className="ward-admin-form-heading">
+                  <strong>{t("वडा")} {selectedWardAdmin.wardNumber}</strong>
+                  <span className={selectedWardAdmin.configured ? "ward-configured" : "ward-not-configured"}>
+                    {selectedWardAdmin.configured ? t("सक्रिय") : t("पासफ्रेज सेट छैन")}
+                  </span>
+                </div>
+                <label className="field">
+                  <span>{selectedWardAdmin.configured ? t("नयाँ पासफ्रेज") : t("पासफ्रेज सेट गर्नुहोस्")}</span>
+                  <input
+                    type="password"
+                    value={wardPasswords[selectedWardAdmin.wardNumber] || ""}
+                    onChange={(event) => setWardPasswords((values) => ({
+                      ...values,
+                      [selectedWardAdmin.wardNumber]: event.target.value,
+                    }))}
+                    minLength={12}
+                    maxLength={256}
+                    required
+                    autoComplete="new-password"
+                    disabled={savingWardPassword === selectedWardAdmin.wardNumber}
+                  />
+                </label>
+                <button
+                  type="submit"
+                  className="button button-primary"
+                  disabled={savingWardPassword === selectedWardAdmin.wardNumber}
+                >
+                  {savingWardPassword === selectedWardAdmin.wardNumber
+                    ? t("सुरक्षित गर्दै...")
+                    : t("पासफ्रेज सुरक्षित गर्नुहोस्")}
+                </button>
               </form>
-            ))}
+            ) : (
+              <div className="admin-empty" role="alert">{t("वडा प्रशासक विवरण उपलब्ध छैन।")}</div>
+            )}
           </div>
         </section>}
 
