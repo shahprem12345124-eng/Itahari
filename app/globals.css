@@ -486,6 +486,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .running-program-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .running-program-save { justify-self: end; }
 
+.admin-login-modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 16px; padding: 4px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); }
+.admin-login-modes button { min-height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; font-size: 11px; font-weight: 750; }
+.admin-login-modes button.selected { background: var(--surface); color: var(--red-dark); box-shadow: var(--shadow-small); }
+.ward-admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 12px; }
+.ward-admin-card { display: grid; align-content: start; gap: 10px; padding: 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+.ward-admin-card .field { margin: 0; }
+.ward-admin-card .button { width: 100%; min-height: 37px; font-size: 10px; }
+.ward-admin-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ward-admin-card-heading strong { font-size: 13px; }
+.ward-configured, .ward-not-configured { padding: 4px 7px; border-radius: 999px; font-size: 9px; font-weight: 750; }
+.ward-configured { background: #e9f8f2; color: #087352; }
+.ward-not-configured { background: #fff4d6; color: #8a5a00; }
+[data-theme="dark"] .ward-configured { background: #1e3936; color: #5ad2a9; }
+[data-theme="dark"] .ward-not-configured { background: #44351e; color: #f0c66c; }
+.ward-portfolio-select { max-width: 240px; margin-bottom: 15px; }
+.ward-portfolio-photo { margin-bottom: 18px; }
+
 .running-program-section { margin-top: 28px; }
 .running-program-heading { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
 .running-program-heading h2 { margin: 0; font-size: 20px; }

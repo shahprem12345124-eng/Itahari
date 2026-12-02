@@ -23,6 +23,18 @@ const emptyMayorProfile = {
   mayorBioEn: "",
   mayorContactEn: "",
 };
+const emptyWardPortfolio = {
+  wardNumber: 1,
+  name: "",
+  title: "",
+  bio: "",
+  contact: "",
+  nameEn: "",
+  titleEn: "",
+  bioEn: "",
+  contactEn: "",
+  image: "",
+};
 
 function subscribeToAdminAccess(callback) {
   window.addEventListener("itahari-admin-access-change", callback);
@@ -32,6 +44,15 @@ function subscribeToAdminAccess(callback) {
 function getAdminAccess() {
   return window.sessionStorage.getItem("itahari-admin-access") === "granted"
     && Boolean(window.sessionStorage.getItem("itahari-admin-token"));
+}
+
+function getAdminRole() {
+  return window.sessionStorage.getItem("itahari-admin-role")
+    || (window.sessionStorage.getItem("itahari-admin-token") ? "super_admin" : "");
+}
+
+function getAdminWardNumber() {
+  return window.sessionStorage.getItem("itahari-admin-ward-number") || "";
 }
 
 function adminApiRequest(path, options = {}) {
@@ -44,7 +65,11 @@ function adminApiRequest(path, options = {}) {
 export default function AdminPage() {
   const { language, t } = useLanguage();
   const unlocked = useSyncExternalStore(subscribeToAdminAccess, getAdminAccess, () => false);
+  const adminRole = useSyncExternalStore(subscribeToAdminAccess, getAdminRole, () => "");
+  const adminWardNumber = useSyncExternalStore(subscribeToAdminAccess, getAdminWardNumber, () => "");
   const [password, setPassword] = useState("");
+  const [loginMode, setLoginMode] = useState("super_admin");
+  const [loginWardNumber, setLoginWardNumber] = useState("1");
   const [activeTab, setActiveTab] = useState("news");
   const [news, setNews] = useState([]);
   const [touristPlaces, setTouristPlaces] = useState([]);
@@ -64,20 +89,41 @@ export default function AdminPage() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [currentPrograms, setCurrentPrograms] = useState([]);
   const [savingPrograms, setSavingPrograms] = useState(false);
+  const [wardAdmins, setWardAdmins] = useState([]);
+  const [wardPasswords, setWardPasswords] = useState({});
+  const [savingWardPassword, setSavingWardPassword] = useState(0);
+  const [wardPortfolios, setWardPortfolios] = useState([]);
+  const [selectedPortfolioWard, setSelectedPortfolioWard] = useState("1");
+  const [wardPortfolioImage, setWardPortfolioImage] = useState(null);
+  const [savingWardPortfolio, setSavingWardPortfolio] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setPageError("");
     try {
-      const [newsResponse, complaintsResponse, settingsResponse, touristPlacesResponse] = await Promise.all([
+      const complaintsResponse = await adminApiRequest("/complaints");
+      setComplaints(complaintsResponse.data || []);
+      if (adminRole !== "super_admin") {
+        setNews([]);
+        setTouristPlaces([]);
+        setWardAdmins([]);
+        setWardPortfolios([]);
+        return;
+      }
+
+      const [newsResponse, settingsResponse, touristPlacesResponse] = await Promise.all([
         apiRequest("/news"),
-        adminApiRequest("/complaints"),
         apiRequest("/settings"),
         apiRequest("/tourist-places"),
       ]);
+      const [wardAdminsResponse, wardPortfoliosResponse] = await Promise.all([
+        adminApiRequest("/admin/ward-admins"),
+        adminApiRequest("/settings/ward-portfolios"),
+      ]);
       setNews(newsResponse.data || []);
       setTouristPlaces(touristPlacesResponse.data || []);
-      setComplaints(complaintsResponse.data || []);
+      setWardAdmins(wardAdminsResponse.data || []);
+      setWardPortfolios(wardPortfoliosResponse.data || []);
       setMayorImage(settingsResponse.data?.mayorImage || "");
       setMayorProfile(Object.fromEntries(
         Object.keys(emptyMayorProfile).map((field) => [field, settingsResponse.data?.[field] || ""]),
@@ -92,30 +138,42 @@ export default function AdminPage() {
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [adminRole, t]);
 
   useEffect(() => {
-    if (!unlocked) return undefined;
+    if (!unlocked || !adminRole) return undefined;
     const timer = window.setTimeout(() => {
       void loadData();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [loadData, unlocked]);
+  }, [adminRole, loadData, unlocked]);
 
   async function unlockAdmin(event) {
     event.preventDefault();
     setPageError("");
     setLoading(true);
     try {
-      const response = await apiRequest("/admin/verify", {
+      const response = await apiRequest(loginMode === "ward_admin" ? "/admin/ward-login" : "/admin/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify(loginMode === "ward_admin"
+          ? { wardNumber: Number(loginWardNumber), password }
+          : { password }),
       });
-      if (typeof response.token !== "string" || !response.token) {
+      if (
+        typeof response.token !== "string"
+        || !response.token
+        || !["super_admin", "ward_admin"].includes(response.role)
+      ) {
         throw new Error("Administrator sign-in did not return a session token.");
       }
       window.sessionStorage.setItem("itahari-admin-token", response.token);
+      window.sessionStorage.setItem("itahari-admin-role", response.role);
+      if (response.role === "ward_admin") {
+        window.sessionStorage.setItem("itahari-admin-ward-number", String(response.wardNumber));
+      } else {
+        window.sessionStorage.removeItem("itahari-admin-ward-number");
+      }
       window.sessionStorage.setItem("itahari-admin-access", "granted");
       window.dispatchEvent(new Event("itahari-admin-access-change"));
       setPassword("");
@@ -304,10 +362,82 @@ export default function AdminPage() {
     }
   }
 
+  async function saveWardAdminPassword(event, wardNumber) {
+    event.preventDefault();
+    const newPassword = wardPasswords[wardNumber] || "";
+    setSavingWardPassword(wardNumber);
+    setPageError("");
+    try {
+      await adminApiRequest(`/admin/ward-admins/${wardNumber}/password`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: newPassword }),
+      });
+      setWardAdmins((admins) => admins.map((admin) => (
+        admin.wardNumber === wardNumber
+          ? { ...admin, configured: true, updatedAt: new Date().toISOString() }
+          : admin
+      )));
+      setWardPasswords((passwords) => ({ ...passwords, [wardNumber]: "" }));
+      setPageMessage(t("वडा प्रशासकको पासफ्रेज सुरक्षित भयो।"));
+    } catch (error) {
+      setPageError(t(error.message));
+    } finally {
+      setSavingWardPassword(0);
+    }
+  }
+
+  async function saveWardPortfolio(event) {
+    event.preventDefault();
+    setSavingWardPortfolio(true);
+    setPageError("");
+    try {
+      const wardNumber = Number(selectedPortfolioWard);
+      const profile = wardPortfolios.find((item) => item.wardNumber === wardNumber) || emptyWardPortfolio;
+      const body = new FormData();
+      Object.keys(emptyWardPortfolio).forEach((field) => {
+        if (field !== "image" && field !== "wardNumber") body.append(field, profile[field] || "");
+      });
+      if (wardPortfolioImage) body.append("image", wardPortfolioImage);
+      const response = await adminApiRequest(`/settings/ward-portfolios/${wardNumber}`, {
+        method: "PUT",
+        body,
+      });
+      setWardPortfolios((profiles) => [
+        ...profiles.filter((item) => item.wardNumber !== wardNumber),
+        response.data,
+      ].sort((first, second) => first.wardNumber - second.wardNumber));
+      setWardPortfolioImage(null);
+      setPageMessage(t("वडा अध्यक्षको प्रोफाइल सुरक्षित भयो।"));
+    } catch (error) {
+      setPageError(t(error.message));
+    } finally {
+      setSavingWardPortfolio(false);
+    }
+  }
+
+  function updateWardPortfolio(field, value) {
+    const wardNumber = Number(selectedPortfolioWard);
+    setWardPortfolios((profiles) => {
+      const current = profiles.find((profile) => profile.wardNumber === wardNumber) || {
+        ...emptyWardPortfolio,
+        wardNumber,
+      };
+      return [
+        ...profiles.filter((profile) => profile.wardNumber !== wardNumber),
+        { ...current, [field]: value },
+      ].sort((first, second) => first.wardNumber - second.wardNumber);
+    });
+  }
+
   function updateMayorProfile(field, value) {
     setMayorProfile((profile) => ({ ...profile, [field]: value }));
   }
 
+  const selectedWardPortfolio = wardPortfolios.find(
+    (profile) => profile.wardNumber === Number(selectedPortfolioWard),
+  ) || { ...emptyWardPortfolio, wardNumber: Number(selectedPortfolioWard) };
+  const selectedTab = adminRole === "ward_admin" ? "complaints" : activeTab;
   const complaintStatusCounts = complaints.reduce((counts, complaint) => {
     const status = complaint.status || "pending";
     counts[status] = (counts[status] || 0) + 1;
@@ -323,20 +453,31 @@ export default function AdminPage() {
         <section className="admin-gate panel">
           <div className="admin-gate-icon"><Icon name="admin" size={27} /></div>
           <span className="eyebrow">{t("प्रशासक क्षेत्र")}</span>
-          <h1>{t("प्रशासक प्यानलमा प्रवेश")}</h1>
-          <p>{t("जारी राख्न नगरपालिकाको प्रशासक पासफ्रेज प्रविष्ट गर्नुहोस्।")}</p>
+          <h1>{t(loginMode === "ward_admin" ? "वडा प्रशासकमा प्रवेश" : "सुपर प्रशासकमा प्रवेश")}</h1>
+          <p>{t("जारी राख्न आफ्नो प्रशासक पासफ्रेज प्रविष्ट गर्नुहोस्।")}</p>
           {pageError && <div className="form-alert error" role="alert"><Icon name="info" size={17} /> {pageError}</div>}
           <form onSubmit={unlockAdmin} className="admin-gate-form" autoComplete="off">
+            <div className="admin-login-modes" role="group" aria-label={t("प्रशासक प्रकार छान्नुहोस्")}>
+              <button type="button" className={loginMode === "super_admin" ? "selected" : ""} onClick={() => setLoginMode("super_admin")}>{t("सुपर प्रशासक")}</button>
+              <button type="button" className={loginMode === "ward_admin" ? "selected" : ""} onClick={() => setLoginMode("ward_admin")}>{t("वडा प्रशासक")}</button>
+            </div>
+            {loginMode === "ward_admin" && <label className="field">
+              <span>{t("वडा नम्बर")}</span>
+              <select value={loginWardNumber} onChange={(event) => setLoginWardNumber(event.target.value)}>
+                {Array.from({ length: 20 }, (_, index) => <option value={index + 1} key={index + 1}>{t("वडा")} {index + 1}</option>)}
+              </select>
+            </label>}
             <label className="field">
               <span>{t("पासफ्रेज")}</span>
               <input
                 className="admin-passphrase"
-                type="text"
+                type="password"
                 name="municipal-admin-passphrase"
                 autoComplete="off"
                 data-lpignore="true"
                 data-1p-ignore
                 spellCheck="false"
+                maxLength={256}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
                 required
@@ -354,15 +495,15 @@ export default function AdminPage() {
   return (
     <div className="container page-container admin-container">
       <section className="admin-heading">
-        <div><span className="eyebrow"><Icon name="admin" size={15} /> {t("व्यवस्थापन")}</span><h1>{t("प्रशासक")} <span>{t("प्यानल")}</span></h1><p>{t("नगरका सूचना र नागरिक गुनासो व्यवस्थापन गर्नुहोस्।")}</p></div>
-        <button type="button" className="button button-secondary" onClick={() => { window.sessionStorage.removeItem("itahari-admin-access"); window.sessionStorage.removeItem("itahari-admin-token"); window.dispatchEvent(new Event("itahari-admin-access-change")); }}><Icon name="close" size={16} /> {t("बाहिरिनुहोस्")}</button>
+        <div><span className="eyebrow"><Icon name="admin" size={15} /> {t("व्यवस्थापन")}</span><h1>{adminRole === "ward_admin" ? `${t("वडा")} ${adminWardNumber}` : t("सुपर प्रशासक")} <span>{t("प्यानल")}</span></h1><p>{adminRole === "ward_admin" ? t("आफ्नो वडाका नागरिक गुनासो मात्र हेर्नुहोस् र अद्यावधिक गर्नुहोस्.") : t("नगरका सूचना, सबै गुनासो र वडा प्रशासकहरू व्यवस्थापन गर्नुहोस्.")}</p></div>
+        <button type="button" className="button button-secondary" onClick={() => { window.sessionStorage.removeItem("itahari-admin-access"); window.sessionStorage.removeItem("itahari-admin-token"); window.sessionStorage.removeItem("itahari-admin-role"); window.sessionStorage.removeItem("itahari-admin-ward-number"); window.dispatchEvent(new Event("itahari-admin-access-change")); }}><Icon name="close" size={16} /> {t("बाहिरिनुहोस्")}</button>
       </section>
 
-      <div className="admin-stat-grid">
+      {adminRole === "super_admin" && <div className="admin-stat-grid">
         <div className="admin-stat-card"><span className="admin-stat-icon blue"><Icon name="news" size={19} /></span><span><strong>{news.length}</strong><small>{t("प्रकाशित समाचार")}</small></span></div>
         <div className="admin-stat-card"><span className="admin-stat-icon red"><Icon name="form" size={19} /></span><span><strong>{complaints.length}</strong><small>{t("प्राप्त गुनासो")}</small></span></div>
         <div className="admin-stat-card"><span className="admin-stat-icon green"><Icon name="check" size={19} /></span><span><strong>{t("सक्रिय")}</strong><small>{t("नागरिक सेवा पोर्टल")}</small></span></div>
-      </div>
+      </div>}
 
       <div className="complaint-stat-grid" aria-label={t("गुनासोको अवस्था सारांश")}>
         <button type="button" className={`complaint-stat-card ${complaintFilter === "all" ? "selected" : ""}`} onClick={() => { setComplaintFilter("all"); setActiveTab("complaints"); }}>
@@ -384,18 +525,20 @@ export default function AdminPage() {
 
       <div className="admin-workspace panel">
         <div className="admin-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={activeTab === "news"} className={activeTab === "news" ? "selected" : ""} onClick={() => setActiveTab("news")}><Icon name="news" size={17} /> {t("समाचार व्यवस्थापन")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "complaints"} className={activeTab === "complaints" ? "selected" : ""} onClick={() => setActiveTab("complaints")}><Icon name="form" size={17} /> {t("नागरिक गुनासो")} <span className="tab-count">{complaints.length}</span></button>
-          <button type="button" role="tab" aria-selected={activeTab === "places"} className={activeTab === "places" ? "selected" : ""} onClick={() => setActiveTab("places")}><Icon name="building" size={17} /> {t("पर्यटन स्थल")}</button>
-          <button type="button" role="tab" aria-selected={activeTab === "settings"} className={activeTab === "settings" ? "selected" : ""} onClick={() => setActiveTab("settings")}><Icon name="edit" size={17} /> {t("पोर्टल सेटिङ")}</button>
+          {adminRole === "super_admin" && <button type="button" role="tab" aria-selected={selectedTab === "news"} className={selectedTab === "news" ? "selected" : ""} onClick={() => setActiveTab("news")}><Icon name="news" size={17} /> {t("समाचार व्यवस्थापन")}</button>}
+          <button type="button" role="tab" aria-selected={selectedTab === "complaints"} className={selectedTab === "complaints" ? "selected" : ""} onClick={() => setActiveTab("complaints")}><Icon name="form" size={17} /> {t("नागरिक गुनासो")} <span className="tab-count">{complaints.length}</span></button>
+          {adminRole === "super_admin" && <button type="button" role="tab" aria-selected={selectedTab === "places"} className={selectedTab === "places" ? "selected" : ""} onClick={() => setActiveTab("places")}><Icon name="building" size={17} /> {t("पर्यटन स्थल")}</button>}
+          {adminRole === "super_admin" && <button type="button" role="tab" aria-selected={selectedTab === "settings"} className={selectedTab === "settings" ? "selected" : ""} onClick={() => setActiveTab("settings")}><Icon name="edit" size={17} /> {t("पोर्टल सेटिङ")}</button>}
+          {adminRole === "super_admin" && <button type="button" role="tab" aria-selected={selectedTab === "ward-admins"} className={selectedTab === "ward-admins" ? "selected" : ""} onClick={() => setActiveTab("ward-admins")}><Icon name="admin" size={17} /> {t("वडा प्रशासक")}</button>}
+          {adminRole === "super_admin" && <button type="button" role="tab" aria-selected={selectedTab === "ward-portfolios"} className={selectedTab === "ward-portfolios" ? "selected" : ""} onClick={() => setActiveTab("ward-portfolios")}><Icon name="edit" size={17} /> {t("वडा अध्यक्ष प्रोफाइल")}</button>}
         </div>
 
-        {activeTab === "news" && <section className="admin-tab-content">
+        {adminRole === "super_admin" && selectedTab === "news" && <section className="admin-tab-content">
           <div className="admin-section-heading"><div><h2>{t("समाचार तथा सूचनाहरू")}</h2><p>{t("नयाँ सूचना प्रकाशित, सम्पादन वा हटाउनुहोस्।")}</p></div><button type="button" className="button button-primary" onClick={() => setNewsEditor({ ...emptyNews })}><span>＋</span> {t("नयाँ समाचार")}</button></div>
           {loading && !news.length ? <div className="admin-empty">{t("समाचार लोड हुँदैछ...")}</div> : news.length ? <div className="admin-news-list">{news.map((item) => <article className="admin-news-row" key={item._id}><span className="admin-news-icon"><Icon name="news" size={18} /></span><div className="admin-news-copy"><span className="news-category-inline">{t(item.category)}</span><strong>{language === "en" ? item.titleEn || item.title : item.title}</strong><small>{language === "en" ? item.summaryEn || item.summary : item.summary}</small></div><div className="admin-row-actions"><button type="button" className="icon-button action-edit" aria-label={t("सम्पादन")} onClick={() => setNewsEditor({ ...item })}><Icon name="edit" size={17} /></button><button type="button" className="icon-button action-delete" aria-label={t("हटाउनुहोस्")} onClick={() => deleteNews(item)}><Icon name="trash" size={17} /></button></div></article>)}</div> : <div className="admin-empty"><Icon name="news" size={22} /> {t("समाचार छैन। नयाँ समाचार थप्नुहोस्।")}</div>}
         </section>}
 
-        {activeTab === "complaints" && <section className="admin-tab-content">
+        {selectedTab === "complaints" && <section className="admin-tab-content">
           <div className="admin-section-heading"><div><h2>{t("नागरिकका गुनासो")}</h2><p>{t("दर्ता भएका समस्या र संलग्न तस्बिरहरू हेर्नुहोस्।")}</p></div><button type="button" className="button button-secondary" onClick={loadData}><Icon name="clock" size={16} /> {t("नवीकरण")}</button></div>
           <div className="complaint-filter-bar" role="group" aria-label={t("गुनासो फिल्टर गर्नुहोस्")}>
             {[["all", "सबै"], ["pending", "विचाराधीन"], ["completed", "सम्पन्न"], ["cancelled", "रद्द"]].map(([value, label]) => (
@@ -406,16 +549,16 @@ export default function AdminPage() {
           </div>
           {loading && !complaints.length ? <div className="admin-empty">{t("गुनासो लोड हुँदैछ...")}</div> : filteredComplaints.length ? <div className="complaint-table-wrap"><table className="complaint-table"><thead><tr><th>{t("नागरिक")}</th><th>{t("वडा / विषय")}</th><th>{t("दर्ता मिति")}</th><th>{t("अवस्था")}</th><th>{t("स्थान")}</th><th>{t("तस्बिर")}</th><th>{t("कार्य")}</th></tr></thead><tbody>{filteredComplaints.map((item) => {
             const status = item.status || "pending";
-            return <tr key={item._id}><td><strong>{item.fullName}</strong><small>{item.phone}</small></td><td><strong>{item.ward}</strong><small>{t(item.department)}</small></td><td>{item.createdAt ? new Date(item.createdAt).toLocaleDateString(language === "en" ? "en-US" : "ne-NP") : "—"}</td><td><span className={`complaint-status ${status}`}>{t(complaintStatuses[status] || complaintStatuses.pending)}</span></td><td>{hasComplaintLocation(item.location) ? <a className="complaint-map-link" href={complaintMapUrl(item.location)} target="_blank" rel="noopener noreferrer" aria-label={`${t("नक्सामा स्थान खोल्नुहोस्")}: ${item.fullName}`}><Icon name="mapPin" size={14} /> {t("नक्सा")}</a> : <span className="no-image">—</span>}</td><td>{item.image ? <span className="has-image"><Icon name="image" size={15} /> {t("संलग्न")}</span> : <span className="no-image">{t("छैन")}</span>}</td><td><div className="admin-row-actions"><button type="button" className="icon-button action-view" aria-label={t("गुनासो हेर्नुहोस्")} onClick={() => showComplaint(item)}><Icon name="eye" size={17} /></button><button type="button" className="icon-button action-delete" aria-label={t("गुनासो हटाउनुहोस्")} onClick={() => deleteComplaint(item)}><Icon name="trash" size={17} /></button></div></td></tr>;
+            return <tr key={item._id}><td><strong>{item.fullName}</strong><small>{item.phone}</small></td><td><strong>{item.ward}</strong><small>{t(item.department)}</small></td><td>{item.createdAt ? new Date(item.createdAt).toLocaleDateString(language === "en" ? "en-US" : "ne-NP") : "—"}</td><td><span className={`complaint-status ${status}`}>{t(complaintStatuses[status] || complaintStatuses.pending)}</span></td><td>{hasComplaintLocation(item.location) ? <a className="complaint-map-link" href={complaintMapUrl(item.location)} target="_blank" rel="noopener noreferrer" aria-label={`${t("नक्सामा स्थान खोल्नुहोस्")}: ${item.fullName}`}><Icon name="mapPin" size={14} /> {t("नक्सा")}</a> : <span className="no-image">—</span>}</td><td>{item.image ? <span className="has-image"><Icon name="image" size={15} /> {t("संलग्न")}</span> : <span className="no-image">{t("छैन")}</span>}</td><td><div className="admin-row-actions"><button type="button" className="icon-button action-view" aria-label={t("गुनासो हेर्नुहोस्")} onClick={() => showComplaint(item)}><Icon name="eye" size={17} /></button>{adminRole === "super_admin" && <button type="button" className="icon-button action-delete" aria-label={t("गुनासो हटाउनुहोस्")} onClick={() => deleteComplaint(item)}><Icon name="trash" size={17} /></button>}</div></td></tr>;
           })}</tbody></table></div> : <div className="admin-empty"><Icon name="form" size={22} /> {t("यस अवस्थामा कुनै गुनासो भेटिएन।")}</div>}
         </section>}
 
-        {activeTab === "places" && <section className="admin-tab-content">
+        {adminRole === "super_admin" && selectedTab === "places" && <section className="admin-tab-content">
           <div className="admin-section-heading"><div><h2>{t("पर्यटन स्थल व्यवस्थापन")}</h2><p>{t("पर्यटन स्थल थप्नुहोस्, विवरण अद्यावधिक गर्नुहोस् वा हटाउनुहोस्।")}</p></div><button type="button" className="button button-primary" onClick={() => setTouristPlaceEditor({ ...emptyTouristPlace })}><span>＋</span> {t("नयाँ पर्यटन स्थल")}</button></div>
           {loading && !touristPlaces.length ? <div className="admin-empty">{t("पर्यटन स्थलहरू लोड हुँदैछन्...")}</div> : touristPlaces.length ? <div className="admin-news-list">{touristPlaces.map((item) => <article className="admin-news-row" key={item._id}><span className="admin-news-icon"><Icon name="building" size={18} /></span><div className="admin-news-copy"><strong>{language === "en" ? item.nameEn || item.name : item.name}</strong><small>{language === "en" ? item.addressEn || item.address || item.descriptionEn || item.description : item.address || item.description}</small></div><div className="admin-row-actions"><button type="button" className="icon-button action-edit" aria-label={t("सम्पादन")} onClick={() => setTouristPlaceEditor({ ...item })}><Icon name="edit" size={17} /></button><button type="button" className="icon-button action-delete" aria-label={t("हटाउनुहोस्")} onClick={() => deleteTouristPlace(item)}><Icon name="trash" size={17} /></button></div></article>)}</div> : <div className="admin-empty"><Icon name="building" size={22} /> {t("अहिलेसम्म कुनै व्यवस्थापित पर्यटन स्थल छैन।")}</div>}
         </section>}
 
-        {activeTab === "settings" && <section className="admin-tab-content">
+        {adminRole === "super_admin" && selectedTab === "settings" && <section className="admin-tab-content">
           <div className="admin-section-heading"><div><h2>{t("पोर्टल सेटिङ")}</h2><p>{t("मुखपृष्ठमा देखिने विवरण")}</p></div></div>
           <form className="running-programs-form" onSubmit={saveRunningPrograms}>
             <div className="running-programs-heading">
@@ -453,8 +596,44 @@ export default function AdminPage() {
             <button type="submit" className="button button-primary profile-save" disabled={savingProfile}><Icon name="check" size={16} /> {savingProfile ? t("जाँच हुँदैछ...") : t("परिवर्तन सुरक्षित गर्नुहोस्")}</button>
           </form>
         </section>}
+        {adminRole === "super_admin" && selectedTab === "ward-admins" && <section className="admin-tab-content">
+          <div className="admin-section-heading"><div><h2>{t("वडा प्रशासक पासफ्रेजहरू")}</h2><p>{t("प्रत्येक वडाका लागि छुट्टै पासफ्रेज सेट वा रिसेट गर्नुहोस्। वडा प्रशासकले यो पासफ्रेज परिवर्तन गर्न सक्दैनन्।")}</p></div></div>
+          <div className="ward-admin-grid">
+            {wardAdmins.map((admin) => (
+              <form className="ward-admin-card" key={admin.wardNumber} onSubmit={(event) => saveWardAdminPassword(event, admin.wardNumber)}>
+                <div className="ward-admin-card-heading"><strong>{t("वडा")} {admin.wardNumber}</strong><span className={admin.configured ? "ward-configured" : "ward-not-configured"}>{admin.configured ? t("सक्रिय") : t("पासफ्रेज सेट छैन")}</span></div>
+                <label className="field"><span>{admin.configured ? t("नयाँ पासफ्रेज") : t("पासफ्रेज सेट गर्नुहोस्")}</span><input type="password" value={wardPasswords[admin.wardNumber] || ""} onChange={(event) => setWardPasswords((values) => ({ ...values, [admin.wardNumber]: event.target.value }))} minLength={12} maxLength={256} required autoComplete="new-password" /></label>
+                <button type="submit" className="button button-primary" disabled={savingWardPassword === admin.wardNumber}>{savingWardPassword === admin.wardNumber ? t("सुरक्षित गर्दै...") : t("पासफ्रेज सुरक्षित गर्नुहोस्")}</button>
+              </form>
+            ))}
+          </div>
+        </section>}
+
+        {adminRole === "super_admin" && selectedTab === "ward-portfolios" && <section className="admin-tab-content">
+          <div className="admin-section-heading"><div><h2>{t("वडा अध्यक्षको प्रोफाइल व्यवस्थापन")}</h2><p>{t("प्रत्येक वडाका अध्यक्षको परिचय, सम्पर्क र तस्बिर राख्नुहोस्।")}</p></div></div>
+          <label className="field ward-portfolio-select"><span>{t("वडा छान्नुहोस्")}</span><select value={selectedPortfolioWard} onChange={(event) => { setSelectedPortfolioWard(event.target.value); setWardPortfolioImage(null); }}>{
+            Array.from({ length: 20 }, (_, index) => <option value={index + 1} key={index + 1}>{t("वडा")} {index + 1}</option>)
+          }</select></label>
+          <div className="mayor-settings ward-portfolio-photo">
+            <div className="mayor-setting-photo"><Image src={selectedWardPortfolio.image ? imageUrl(selectedWardPortfolio.image) : "/mayor-placeholder.svg"} alt={t("वडा अध्यक्षको तस्बिर")} width={180} height={180} unoptimized /></div>
+            <div className="mayor-setting-copy"><strong>{t("वडा")} {selectedPortfolioWard} — {t("अध्यक्षको तस्बिर")}</strong><p>{t("JPG, PNG वा WEBP तस्बिर छान्नुहोस्। अधिकतम ५ MB।")}</p><label className="button button-primary upload-button"><Icon name="upload" size={16} />{wardPortfolioImage?.name || t("तस्बिर छान्नुहोस्")}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => setWardPortfolioImage(event.target.files?.[0] || null)} /></label></div>
+          </div>
+          <form className="mayor-profile-form" onSubmit={saveWardPortfolio}>
+            <h3>{t("नेपाली विवरण")}</h3>
+            <label className="field"><span>{t("वडा अध्यक्षको नाम")} <b>*</b></span><input value={selectedWardPortfolio.name || ""} onChange={(event) => updateWardPortfolio("name", event.target.value)} required maxLength={200} /></label>
+            <label className="field"><span>{t("पद")}</span><input value={selectedWardPortfolio.title || ""} onChange={(event) => updateWardPortfolio("title", event.target.value)} maxLength={200} /></label>
+            <label className="field profile-bio-field"><span>{t("परिचय")}</span><textarea value={selectedWardPortfolio.bio || ""} onChange={(event) => updateWardPortfolio("bio", event.target.value)} maxLength={2000} rows={3} /></label>
+            <label className="field profile-contact-field"><span>{t("सम्पर्क विवरण")}</span><input value={selectedWardPortfolio.contact || ""} onChange={(event) => updateWardPortfolio("contact", event.target.value)} maxLength={200} /></label>
+            <h3>{t("अंग्रेजी विवरण")}</h3>
+            <label className="field"><span>{t("वडा अध्यक्षको अंग्रेजी नाम")}</span><input value={selectedWardPortfolio.nameEn || ""} onChange={(event) => updateWardPortfolio("nameEn", event.target.value)} maxLength={200} /></label>
+            <label className="field"><span>{t("पदको अंग्रेजी नाम")}</span><input value={selectedWardPortfolio.titleEn || ""} onChange={(event) => updateWardPortfolio("titleEn", event.target.value)} maxLength={200} /></label>
+            <label className="field profile-bio-field"><span>{t("परिचय अंग्रेजीमा")}</span><textarea value={selectedWardPortfolio.bioEn || ""} onChange={(event) => updateWardPortfolio("bioEn", event.target.value)} maxLength={2000} rows={3} /></label>
+            <label className="field profile-contact-field"><span>{t("सम्पर्क विवरण अंग्रेजीमा")}</span><input value={selectedWardPortfolio.contactEn || ""} onChange={(event) => updateWardPortfolio("contactEn", event.target.value)} maxLength={200} /></label>
+            <button type="submit" className="button button-primary profile-save" disabled={savingWardPortfolio}><Icon name="check" size={16} /> {savingWardPortfolio ? t("सुरक्षित गर्दै...") : t("प्रोफाइल सुरक्षित गर्नुहोस्")}</button>
+          </form>
+        </section>}
       </div>
-      <p className="demo-disclaimer admin-disclaimer"><Icon name="info" size={15} /> {t("पासफ्रेजले यो पृष्ठ मात्र खोल्छ; यो परियोजनामा पूर्ण प्रमाणीकरण वा role-based API सुरक्षा छैन। सार्वजनिक deployment अघि सुरक्षा लागू गर्नुहोस्।")}</p>
+      <p className="demo-disclaimer admin-disclaimer"><Icon name="info" size={15} /> {t("प्रत्येक भूमिका API बाट सुरक्षित गरिएको छ। आफ्नो पासफ्रेज गोप्य राख्नुहोस् र सार्वजनिक कम्प्युटरमा बाहिरिनुहोस्।")}</p>
 
       {newsEditor && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setNewsEditor(null); }}>
         <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="news-editor-title">
@@ -506,7 +685,7 @@ export default function AdminPage() {
             <div className="complaint-detail-description"><small>{t("समस्या / सुझावको विवरण")}</small><p>{complaintDetails.details}</p></div>
             <div className="complaint-detail-image">{complaintDetails.image ? <a href={imageUrl(complaintDetails.image)} target="_blank" rel="noreferrer"><Image src={imageUrl(complaintDetails.image)} alt={language === "en" ? `Image attached by ${complaintDetails.fullName}` : `${complaintDetails.fullName} द्वारा संलग्न तस्बिर`} width={1600} height={1000} unoptimized /><span><Icon name="eye" size={15} /> {t("पूरा तस्बिर नयाँ ट्याबमा हेर्नुहोस्")}</span></a> : <div className="no-attachment"><Icon name="image" size={23} /> {t("यो गुनासोसँग तस्बिर संलग्न छैन।")}</div>}</div>
           </div>
-          <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setComplaintDetails(null)}>{t("बन्द गर्नुहोस्")}</button><button type="button" className="button button-danger" onClick={() => deleteComplaint(complaintDetails)}><Icon name="trash" size={16} /> {t("गुनासो हटाउनुहोस्")}</button></div>
+          <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setComplaintDetails(null)}>{t("बन्द गर्नुहोस्")}</button>{adminRole === "super_admin" && <button type="button" className="button button-danger" onClick={() => deleteComplaint(complaintDetails)}><Icon name="trash" size={16} /> {t("गुनासो हटाउनुहोस्")}</button>}</div>
         </section>
       </div>}
     </div>
