@@ -55,6 +55,14 @@ function getAdminWardNumber() {
   return window.sessionStorage.getItem("itahari-admin-ward-number") || "";
 }
 
+function clearAdminSession() {
+  window.sessionStorage.removeItem("itahari-admin-access");
+  window.sessionStorage.removeItem("itahari-admin-token");
+  window.sessionStorage.removeItem("itahari-admin-role");
+  window.sessionStorage.removeItem("itahari-admin-ward-number");
+  window.dispatchEvent(new Event("itahari-admin-access-change"));
+}
+
 function adminApiRequest(path, options = {}) {
   const token = window.sessionStorage.getItem("itahari-admin-token");
   const headers = new Headers(options.headers);
@@ -96,6 +104,15 @@ export default function AdminPage() {
   const [selectedPortfolioWard, setSelectedPortfolioWard] = useState("1");
   const [wardPortfolioImage, setWardPortfolioImage] = useState(null);
   const [savingWardPortfolio, setSavingWardPortfolio] = useState(false);
+
+  useEffect(() => {
+    const clearSession = () => clearAdminSession();
+    window.addEventListener("pagehide", clearSession);
+    return () => {
+      window.removeEventListener("pagehide", clearSession);
+      clearAdminSession();
+    };
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -471,8 +488,8 @@ export default function AdminPage() {
               <span>{t("पासफ्रेज")}</span>
               <input
                 className="admin-passphrase"
-                type="password"
-                name="municipal-admin-passphrase"
+                type="text"
+                name="admin-access-code"
                 autoComplete="off"
                 data-lpignore="true"
                 data-1p-ignore
@@ -496,7 +513,7 @@ export default function AdminPage() {
     <div className="container page-container admin-container">
       <section className="admin-heading">
         <div><span className="eyebrow"><Icon name="admin" size={15} /> {t("व्यवस्थापन")}</span><h1>{adminRole === "ward_admin" ? `${t("वडा")} ${adminWardNumber}` : t("सुपर प्रशासक")} <span>{t("प्यानल")}</span></h1><p>{adminRole === "ward_admin" ? t("आफ्नो वडाका नागरिक गुनासो मात्र हेर्नुहोस् र अद्यावधिक गर्नुहोस्.") : t("नगरका सूचना, सबै गुनासो र वडा प्रशासकहरू व्यवस्थापन गर्नुहोस्.")}</p></div>
-        <button type="button" className="button button-secondary" onClick={() => { window.sessionStorage.removeItem("itahari-admin-access"); window.sessionStorage.removeItem("itahari-admin-token"); window.sessionStorage.removeItem("itahari-admin-role"); window.sessionStorage.removeItem("itahari-admin-ward-number"); window.dispatchEvent(new Event("itahari-admin-access-change")); }}><Icon name="close" size={16} /> {t("बाहिरिनुहोस्")}</button>
+        <button type="button" className="button button-secondary" onClick={clearAdminSession}><Icon name="close" size={16} /> {t("बाहिरिनुहोस्")}</button>
       </section>
 
       {adminRole === "super_admin" && <div className="admin-stat-grid">
