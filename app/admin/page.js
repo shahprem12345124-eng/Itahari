@@ -107,12 +107,7 @@ export default function AdminPage() {
   const [savingWardPortfolio, setSavingWardPortfolio] = useState(false);
 
   useEffect(() => {
-    const clearSession = () => clearAdminSession();
-    window.addEventListener("pagehide", clearSession);
-    return () => {
-      window.removeEventListener("pagehide", clearSession);
-      clearAdminSession();
-    };
+    return () => clearAdminSession();
   }, []);
 
   const loadData = useCallback(async () => {
