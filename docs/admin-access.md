@@ -6,4 +6,4 @@ From the Super Admin dashboard, set an individual passphrase for each of the 20 
 
 Super Admins can also manage a chairperson profile for each ward, including Nepali and English name, title, biography, contact details, and portrait.
 
-Administrator sessions use time-limited signed tokens with an 8-hour expiry. The client keeps the tab-scoped session across page refreshes, clears it when navigating away from the admin page, and the browser clears it when the tab closes. Ward passwords are stored as scrypt hashes, and changing a ward password invalidates existing sessions for that ward.
+Administrator sessions use time-limited signed tokens with an 8-hour expiry. The client keeps the session in tab-scoped storage across page refreshes; logging out or closing the tab ends the session. Ward passwords are stored as scrypt hashes, and changing a ward password invalidates existing sessions for that ward.

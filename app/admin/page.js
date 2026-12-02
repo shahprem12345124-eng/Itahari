@@ -106,10 +106,6 @@ export default function AdminPage() {
   const [wardPortfolioImage, setWardPortfolioImage] = useState(null);
   const [savingWardPortfolio, setSavingWardPortfolio] = useState(false);
 
-  useEffect(() => {
-    return () => clearAdminSession();
-  }, []);
-
   const loadData = useCallback(async () => {
     setLoading(true);
     setPageError("");
