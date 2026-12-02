@@ -368,6 +368,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .complaint-track-error { margin: 12px 0 0; color: var(--red-dark); font-size: 11px; }
 .complaint-track-result { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; }
 .complaint-track-result > div { min-width: 150px; display: flex; flex-direction: column; gap: 5px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.complaint-track-review { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: 10px; background: var(--surface-soft); }
+.complaint-track-review small { color: var(--muted); font-size: 10px; }
+.complaint-track-review p { margin: 0; color: var(--ink); font-size: 11px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
 .complaint-track-result small, .complaint-status-editor span { color: var(--muted); font-size: 10px; }
 .complaint-status { width: fit-content; display: inline-flex; padding: 4px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; }
 .complaint-status.pending { background: #fff4d6; color: #8a5a00; }
@@ -544,8 +547,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .complaint-detail-meta > div, .complaint-detail-description { display: flex; flex-direction: column; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
 .complaint-detail-meta small, .complaint-detail-description small { color: var(--muted); font-size: 9px; }
 .complaint-detail-meta strong, .complaint-detail-meta a { margin-top: 3px; font-size: 11px; }
+.complaint-tracking-token { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.complaint-tracking-token small { color: var(--muted); font-size: 9px; }
+.complaint-tracking-token code { color: var(--ink); font-size: 11px; overflow-wrap: anywhere; user-select: all; }
 .complaint-detail-description { grid-column: 1 / -1; }
 .complaint-detail-description p { margin: 5px 0 0; color: var(--ink); font-size: 11px; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
+.complaint-review-form { grid-column: 1 / -1; display: grid; gap: 10px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-soft); }
+.complaint-review-form .field { margin: 0; }
+.complaint-review-form textarea { min-height: 86px; }
+.complaint-review-form .button { justify-self: start; }
+.complaint-review-feedback { margin: 0; font-size: 10px; line-height: 1.6; }
+.complaint-review-feedback.error { color: var(--red-dark); }
+.complaint-review-feedback.success { color: var(--green); }
 .complaint-detail-image { min-height: 230px; grid-column: 1 / -1; overflow: hidden; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); }
 .complaint-detail-image > a { display: block; text-align: center; }
 .complaint-detail-image img { width: 100%; max-height: 440px; object-fit: contain; }

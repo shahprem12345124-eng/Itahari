@@ -90,6 +90,9 @@ export default function AdminPage() {
   const [touristPlaceEditor, setTouristPlaceEditor] = useState(null);
   const [complaintDetails, setComplaintDetails] = useState(null);
   const [savingComplaintStatus, setSavingComplaintStatus] = useState("");
+  const [complaintReviewMessage, setComplaintReviewMessage] = useState("");
+  const [savingComplaintReviewMessage, setSavingComplaintReviewMessage] = useState(false);
+  const [reviewMessageFeedback, setReviewMessageFeedback] = useState({ type: "", message: "" });
   const [savingTouristPlace, setSavingTouristPlace] = useState(false);
   const [mayorImage, setMayorImage] = useState("");
   const [savingMayor, setSavingMayor] = useState(false);
@@ -260,6 +263,35 @@ export default function AdminPage() {
     }
   }
 
+  async function saveComplaintReviewMessage(event) {
+    event.preventDefault();
+    setSavingComplaintReviewMessage(true);
+    setReviewMessageFeedback({ type: "", message: "" });
+    try {
+      const response = await adminApiRequest(`/complaints/${complaintDetails._id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          status: complaintDetails.status || "pending",
+          reviewMessage: complaintReviewMessage.trim(),
+        }),
+      });
+      setComplaints((items) => items.map((item) => (
+        item._id === complaintDetails._id ? response.data : item
+      )));
+      setComplaintDetails(response.data);
+      setComplaintReviewMessage(response.data.reviewMessage || "");
+      setReviewMessageFeedback({
+        type: "success",
+        message: t("समीक्षा सन्देश प्रगति जाँचमा देखाइने गरी सुरक्षित भयो।"),
+      });
+    } catch (error) {
+      setReviewMessageFeedback({ type: "error", message: t(error.message) });
+    } finally {
+      setSavingComplaintReviewMessage(false);
+    }
+  }
+
   async function saveTouristPlace(event) {
     event.preventDefault();
     const body = new FormData(event.currentTarget);
@@ -300,6 +332,8 @@ export default function AdminPage() {
     try {
       const response = await adminApiRequest(`/complaints/${item._id}`);
       setComplaintDetails(response.data);
+      setComplaintReviewMessage(response.data.reviewMessage || "");
+      setReviewMessageFeedback({ type: "", message: "" });
     } catch (error) {
       setPageError(t(error.message));
     }
@@ -739,9 +773,31 @@ export default function AdminPage() {
         <section className="dialog-card complaint-detail-dialog" role="dialog" aria-modal="true" aria-labelledby="complaint-dialog-title">
           <div className="dialog-heading"><div><span className="eyebrow">{t("नागरिक गुनासो")}</span><h2 id="complaint-dialog-title">{t("गुनासोको विवरण")}</h2></div><button type="button" className="icon-button" onClick={() => setComplaintDetails(null)} aria-label={t("बन्द गर्नुहोस्")}><Icon name="close" /></button></div>
           <div className="complaint-detail-content">
-            <label className="complaint-status-editor"><span>{t("गुनासोको अवस्था")}</span><select value={complaintDetails.status || "pending"} onChange={(event) => updateComplaintStatus(complaintDetails, event.target.value)} disabled={savingComplaintStatus === complaintDetails._id}><option value="pending">{t(complaintStatuses.pending)}</option><option value="completed">{t(complaintStatuses.completed)}</option><option value="cancelled">{t(complaintStatuses.cancelled)}</option></select></label>
+            <label className="complaint-status-editor"><span>{t("गुनासोको अवस्था")}</span><select value={complaintDetails.status || "pending"} onChange={(event) => updateComplaintStatus(complaintDetails, event.target.value)} disabled={savingComplaintStatus === complaintDetails._id || savingComplaintReviewMessage}><option value="pending">{t(complaintStatuses.pending)}</option><option value="completed">{t(complaintStatuses.completed)}</option><option value="cancelled">{t(complaintStatuses.cancelled)}</option></select></label>
             <div className="complaint-detail-meta"><div><small>{t("नागरिक")}</small><strong>{complaintDetails.fullName}</strong></div><div><small>{t("सम्पर्क नम्बर")}</small><a href={`tel:${complaintDetails.phone}`}>{complaintDetails.phone}</a></div><div><small>{t("वडा")}</small><strong>{complaintDetails.ward}</strong></div><div><small>{t("सम्बन्धित शाखा")}</small><strong>{t(complaintDetails.department)}</strong></div><div><small>{t("दर्ता मिति")}</small><strong>{new Date(complaintDetails.createdAt).toLocaleString(language === "en" ? "en-US" : "ne-NP")}</strong></div><div><small>{t("गुनासोको स्थान")}</small>{hasComplaintLocation(complaintDetails.location) ? <><a className="complaint-detail-map-link" href={complaintMapUrl(complaintDetails.location)} target="_blank" rel="noopener noreferrer"><Icon name="mapPin" size={14} /> {t("नक्सामा हेर्नुहोस्")}</a><small className="complaint-location-coordinates">{complaintDetails.location.latitude.toFixed(5)}, {complaintDetails.location.longitude.toFixed(5)}{Number.isFinite(complaintDetails.location.accuracy) ? ` · ±${Math.round(complaintDetails.location.accuracy)} m` : ""}</small></> : <strong>{t("स्थान प्रदान गरिएको छैन")}</strong>}</div></div>
+            <div className="complaint-tracking-token"><small>{t("प्रगति जाँच टोकन")}</small><code>{complaintDetails._id}</code></div>
             <div className="complaint-detail-description"><small>{t("समस्या / सुझावको विवरण")}</small><p>{complaintDetails.details}</p></div>
+            <form className="complaint-review-form" onSubmit={saveComplaintReviewMessage}>
+              <label className="field">
+                <span>{t("नागरिकका लागि समीक्षा सन्देश")}</span>
+                <textarea
+                  value={complaintReviewMessage}
+                  onChange={(event) => setComplaintReviewMessage(event.target.value)}
+                  maxLength={1000}
+                  rows={4}
+                />
+                <small>{t("टोकनबाट अवस्था जाँच गर्दा यो सन्देश प्रयोगकर्ताले देख्नेछन्।")}</small>
+              </label>
+              {reviewMessageFeedback.message && (
+                <p className={`complaint-review-feedback ${reviewMessageFeedback.type}`} role={reviewMessageFeedback.type === "error" ? "alert" : "status"}>
+                  {reviewMessageFeedback.message}
+                </p>
+              )}
+              <button type="submit" className="button button-primary" disabled={savingComplaintReviewMessage || savingComplaintStatus === complaintDetails._id}>
+                <Icon name="check" size={16} />
+                {savingComplaintReviewMessage ? t("सुरक्षित गर्दै...") : t("प्रगति जाँचमा सन्देश देखाउनुहोस्")}
+              </button>
+            </form>
             <div className="complaint-detail-image">{complaintDetails.image ? <a href={imageUrl(complaintDetails.image)} target="_blank" rel="noreferrer"><Image src={imageUrl(complaintDetails.image)} alt={language === "en" ? `Image attached by ${complaintDetails.fullName}` : `${complaintDetails.fullName} द्वारा संलग्न तस्बिर`} width={1600} height={1000} unoptimized /><span><Icon name="eye" size={15} /> {t("पूरा तस्बिर नयाँ ट्याबमा हेर्नुहोस्")}</span></a> : <div className="no-attachment"><Icon name="image" size={23} /> {t("यो गुनासोसँग तस्बिर संलग्न छैन।")}</div>}</div>
           </div>
           <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setComplaintDetails(null)}>{t("बन्द गर्नुहोस्")}</button>{adminRole === "super_admin" && <button type="button" className="button button-danger" onClick={() => deleteComplaint(complaintDetails)}><Icon name="trash" size={16} /> {t("गुनासो हटाउनुहोस्")}</button>}</div>

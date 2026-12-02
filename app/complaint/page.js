@@ -201,6 +201,10 @@ export default function ComplaintPage() {
           <div><small>{t("दर्ता मिति")}</small><strong>{new Date(trackedComplaint.createdAt).toLocaleDateString(language === "en" ? "en-US" : "ne-NP")}</strong></div>
           <div><small>{t("हालको अवस्था")}</small><strong className={`complaint-status ${trackedComplaint.status}`}>{t(complaintStatusLabels[trackedComplaint.status] || complaintStatusLabels.pending)}</strong></div>
         </div>}
+        {trackedComplaint?.reviewMessage?.trim() && <div className="complaint-track-review" role="status">
+          <small>{t("प्रशासकको समीक्षा सन्देश")}</small>
+          <p>{trackedComplaint.reviewMessage}</p>
+        </div>}
       </section>
     </div>
   );
